@@ -1,5 +1,5 @@
 import { useAddSubname, useIsSubnameAvailable } from "@justaname.id/react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { useDebounce } from "@/hooks/use-debounce";
 import {
   Card,
@@ -14,14 +14,14 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import { justaNameEnsDomain } from "@/config/constants";
-import { useAccount } from "wagmi";
+import { useAccount, useSwitchChain } from "wagmi";
 import { virtualChain } from "@/config/virtualChain";
 
 export function SubnameForm() {
   const { addSubname, isAddSubnamePending } = useAddSubname();
   const { address, chain } = useAccount();
+  const { switchChain } = useSwitchChain();
 
-  // Add these console log statements for debugging
   console.log("Wagmi connected chain ID:", chain?.id);
   console.log("Expected virtual chain ID:", virtualChain.id);
 
@@ -48,12 +48,26 @@ export function SubnameForm() {
     );
   }, [isSubnameAvailable, debouncedUsername.debouncedValue, key, value, address]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleClaimAttempt = async (e: React.FormEvent) => {
     e.preventDefault();
+
     if (!isFormValid || isAddSubnamePending || !address) return;
 
-    const virtualChainCoinType = (virtualChain.id + 2147483648).toString();
+    // Check if the connected wallet is on the virtual chain
+    if (chain?.id !== virtualChain.id) {
+      console.log("Attempting to switch chain to virtualChain.id:", virtualChain.id);
+      try {
+        // Request the wallet to switch to the virtual chain
+        await switchChain({ chainId: virtualChain.id });
+        return;
+      } catch (error) {
+        console.error("Failed to switch chain:", error);
+        return;
+      }
+    }
 
+    // If already on the virtual chain or after a successful switch, proceed with addSubname
+    const virtualChainCoinType = (virtualChain.id + 2147483648).toString();
     addSubname({
       username: debouncedUsername.debouncedValue,
       text:
@@ -72,8 +86,11 @@ export function SubnameForm() {
     if (!debouncedUsername.debouncedValue) return null;
     if (isCheckingAvailability)
       return (
-        <Badge variant="outline" className="text-blue-500">
-          <Spinner className="mr-2 h-4 w-4" /> Checking...
+        <Badge
+          variant="secondary"
+          className="bg-gray-100 text-gray-700 border-gray-200"
+        >
+          <Spinner className="mr-2" /> Checking...
         </Badge>
       );
     if (isSubnameAvailable?.isAvailable)
@@ -96,42 +113,43 @@ export function SubnameForm() {
   };
 
   return (
-    <Card className="w-full max-w-md">
+    <Card className="max-w-md w-full">
       <CardHeader>
         <CardTitle>Claim Your Subname</CardTitle>
         <CardDescription>
           Create your personalized ENS subname with optional metadata
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="username">Choose your subname</Label>
-            <div className="flex items-center">
-              <Input
-                id="username"
-                type="text"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="yourname"
-                className="pr-24"
-              />
-              <span className="ml-2 font-medium">.{justaNameEnsDomain}</span>
-            </div>
-            {username && (
-              <p className="text-sm text-muted-foreground">
-                Full subname:{" "}
-                <span className="font-semibold">
-                  {username}.{justaNameEnsDomain}
+      <CardContent>
+        <form onSubmit={handleClaimAttempt}>
+          <div className="grid w-full items-center gap-4">
+            <div className="flex flex-col space-y-1.5">
+              <Label htmlFor="username">Choose your subname</Label>
+              <div className="relative">
+                <Input
+                  id="username"
+                  type="text"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="yourname"
+                  className="pr-24"
+                />
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500">
+                  .{justaNameEnsDomain}
                 </span>
-              </p>
-            )}
-            {getAvailabilityStatus()}
-          </div>
-
-          <div className="space-y-2">
-            <Label>Optional Text Records</Label>
-            <div className="grid grid-cols-2 gap-2">
+              </div>
+              {username && (
+                <p className="text-sm text-gray-500">
+                  Full subname:{" "}
+                  <span className="font-medium">
+                    {username}.{justaNameEnsDomain}
+                  </span>
+                </p>
+              )}
+              {getAvailabilityStatus()}
+            </div>
+            <div className="flex flex-col space-y-1.5">
+              <Label>Optional Text Records</Label>
               <Input
                 id="key"
                 type="text"
@@ -148,18 +166,19 @@ export function SubnameForm() {
               />
             </div>
           </div>
-
           <Button
             type="submit"
             size="lg"
-            className="w-full"
+            className="w-full mt-6"
             disabled={!isFormValid || isAddSubnamePending}
-            onClick={handleSubmit}
+            onClick={handleClaimAttempt}
           >
             {isAddSubnamePending ? (
               <>
-                <Spinner className="mr-2 h-4 w-4" /> Claiming Subname...
+                <Spinner className="mr-2" /> Claiming Subname...
               </>
+            ) : chain?.id !== virtualChain.id ? (
+              "Switch to Virtual Chain & Claim"
             ) : (
               "Claim Subname"
             )}

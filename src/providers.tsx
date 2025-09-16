@@ -4,9 +4,11 @@ import {JustaNameProvider} from "@justaname.id/react";
 import {QueryClient} from "@tanstack/query-core";
 import {config} from "@/wagmi/config";
 import { useState} from "react";
-import { origin, domain, justaNameApiKey, justaNameEnsDomain, virtualChainProviderUrl } from "@/config/constants";
+// Import mainnetProviderUrl here
+import { origin, domain, justaNameApiKey, justaNameEnsDomain, virtualChainProviderUrl, mainnetProviderUrl } from "@/config/constants";
 import { virtualChain } from "@/config/virtualChain";
 import type { JustaNameProviderConfig } from "@justaname.id/react";
+import { mainnet } from "wagmi/chains"; // Import mainnet chain definition from wagmi
 
 export interface ProviderProps {
   children?: React.ReactNode;
@@ -29,6 +31,7 @@ export const Providers: React.FC<{children: React.ReactNode}> = ({ children }) =
   if (!virtualChainProviderUrl) missingVars.push('VITE_APP_VIRTUAL_CHAIN_PROVIDER_URL');
   if (!justaNameApiKey) missingVars.push('VITE_APP_JUSTANAME_API_KEY');
   if (!justaNameEnsDomain) missingVars.push('VITE_APP_ENS_DOMAIN');
+  if (!mainnetProviderUrl) missingVars.push('VITE_APP_MAINNET_PROVIDER_URL'); // Add check for mainnetProviderUrl
 
   if (missingVars.length > 0) {
     console.warn('Missing configuration variables:', missingVars);
@@ -41,13 +44,17 @@ export const Providers: React.FC<{children: React.ReactNode}> = ({ children }) =
     },
     networks: [
       {
-        chainId: virtualChain.id as any, // Configure JustaName SDK to recognize our virtual chain's ID
+        chainId: virtualChain.id as any, // Your virtual chain for transactions
         providerUrl: virtualChainProviderUrl,
+      },
+      {
+        chainId: mainnet.id as any, // Ethereum Mainnet for ENS resolution
+        providerUrl: mainnetProviderUrl,
       },
     ],
     ensDomains:[{
       ensDomain: justaNameEnsDomain,
-      chainId: virtualChain.id as any, // Associate the 'justan.id' domain with our virtual chain's ID
+      chainId: mainnet.id as any, // Crucially, associate 'justan.id' with Mainnet for ENS resolution
       apiKey: justaNameApiKey,
     }],
   };
