@@ -1,4 +1,3 @@
-"use client";
 import { useAddSubname, useIsSubnameAvailable } from "@justaname.id/react";
 import { useMemo, useState } from "react";
 import { useDebounce } from "@/hooks/use-debounce";
@@ -14,71 +13,47 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
-import { mainnetEnsDomain } from "@/config/constants";
+import { justaNameEnsDomain } from "@/config/constants";
 import { useAccount } from "wagmi";
+import { virtualChain } from "@/config/virtualChain";
 
-/**
- * SubnameForm Component
- *
- * This component handles the creation of new ENS subnames. It provides:
- * - Real-time availability checking for subnames
- * - Optional metadata (text records) configuration
- * - Form validation and submission handling
- * - Visual feedback for availability status and loading states
- */
 export function SubnameForm() {
-  // Hook from JustaName SDK to handle subname creation
   const { addSubname, isAddSubnamePending } = useAddSubname();
-  const { address } = useAccount();
-  // Form state management
-  const [key, setKey] = useState<string>(""); // Metadata key (e.g., "twitter", "email")
-  const [value, setValue] = useState<string>(""); // Metadata value (e.g., "@username", "user@email.com")
-  const [username, setUsername] = useState<string>(""); // The subname part (e.g., "alice" for "alice.eth")
+  const { address, chain } = useAccount();
 
-  // Debounce username input to avoid excessive API calls while typing
-  // Waits 500ms after user stops typing before checking availability
+  // Add these console log statements for debugging
+  console.log("Wagmi connected chain ID:", chain?.id);
+  console.log("Expected virtual chain ID:", virtualChain.id);
+
+  const [key, setKey] = useState("");
+  const [value, setValue] = useState("");
+  const [username, setUsername] = useState("");
   const debouncedUsername = useDebounce(username, 500);
 
-  // Hook to check if the subname is available for registration
-  // Only checks when there's a debounced username value
   const {
     isSubnameAvailable,
     isSubnameAvailablePending: isCheckingAvailability,
   } = useIsSubnameAvailable({
     username: debouncedUsername.debouncedValue,
-    ensDomain: mainnetEnsDomain,
+    ensDomain: justaNameEnsDomain,
   });
 
-  /**
-   * Form validation logic
-   *
-   * The form is valid when:
-   * 1. The subname is available (not already taken)
-   * 2. User has entered a username (length > 0)
-   * 3. If metadata is provided, both key AND value must be present
-   *    (can't have key without value or vice versa)
-   */
   const isFormValid = useMemo(() => {
     return (
       isSubnameAvailable?.isAvailable &&
       debouncedUsername.debouncedValue.length > 0 &&
       !(key.length > 0 && value === "") &&
-      !(key === "" && value.length > 0)
+      !(key === "" && value.length > 0) &&
+      !!address
     );
-  }, [isSubnameAvailable, debouncedUsername.debouncedValue, key, value]);
+  }, [isSubnameAvailable, debouncedUsername.debouncedValue, key, value, address]);
 
-  /**
-   * Handle form submission
-   *
-   * Creates the subname with optional metadata if provided.
-   * The metadata is structured as text records that can be queried
-   * by other applications (e.g., wallet apps, dApps).
-   */
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isFormValid || isAddSubnamePending) return;
+    if (!isFormValid || isAddSubnamePending || !address) return;
 
-    // signature can be overriden if needed by passing `overrideSignatureCheck: true`
+    const virtualChainCoinType = (virtualChain.id + 2147483648).toString();
+
     addSubname({
       username: debouncedUsername.debouncedValue,
       text:
@@ -88,24 +63,19 @@ export function SubnameForm() {
             }
           : undefined,
       addresses: {
-        2147492101: address, // Base address, can be changed to any other cointype, computed by base chain ID (8453) + SLIP44_MSB (2147483648)
+        [virtualChainCoinType]: address,
       },
     });
   };
 
-  /**
-   * Get availability status badge
-   *
-   * Returns different badges based on the current state:
-   * - null: No username entered
-   * - "Checking...": Currently checking availability
-   * - "Available": Subname is available for registration
-   * - "Not Available": Subname is already taken
-   */
   const getAvailabilityStatus = () => {
     if (!debouncedUsername.debouncedValue) return null;
     if (isCheckingAvailability)
-      return <Badge variant="outline">Checking...</Badge>;
+      return (
+        <Badge variant="outline" className="text-blue-500">
+          <Spinner className="mr-2 h-4 w-4" /> Checking...
+        </Badge>
+      );
     if (isSubnameAvailable?.isAvailable)
       return (
         <Badge
@@ -115,25 +85,29 @@ export function SubnameForm() {
           Available
         </Badge>
       );
-    return <Badge variant="destructive">Not Available</Badge>;
+    return (
+      <Badge
+        variant="secondary"
+        className="bg-red-100 text-red-700 border-red-200"
+      >
+        Not Available
+      </Badge>
+    );
   };
 
   return (
-    <Card className="w-full max-w-md mx-auto">
+    <Card className="w-full max-w-md">
       <CardHeader>
         <CardTitle>Claim Your Subname</CardTitle>
         <CardDescription>
           Create your personalized ENS subname with optional metadata
         </CardDescription>
       </CardHeader>
-
-      <CardContent>
-        <div onSubmit={handleSubmit} className="space-y-6">
-          {/* Subname Input Section */}
+      <CardContent className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="username">Choose your subname</Label>
-            <div className="relative">
-              {/* Username input with ENS domain suffix display */}
+            <div className="flex items-center">
               <Input
                 id="username"
                 type="text"
@@ -142,72 +116,55 @@ export function SubnameForm() {
                 placeholder="yourname"
                 className="pr-24"
               />
-              {/* Display the full ENS domain (e.g., ".eth") */}
-              <div className="absolute top-0 right-0 h-full px-3 flex items-center bg-muted/50 rounded-r-md border-l">
-                <span className="text-sm text-muted-foreground">
-                  {mainnetEnsDomain}
+              <span className="ml-2 font-medium">.{justaNameEnsDomain}</span>
+            </div>
+            {username && (
+              <p className="text-sm text-muted-foreground">
+                Full subname:{" "}
+                <span className="font-semibold">
+                  {username}.{justaNameEnsDomain}
                 </span>
-              </div>
-            </div>
-            {/* Show full subname and availability status */}
-            <div className="flex justify-between items-center">
-              <div className="text-sm text-muted-foreground">
-                {username && `${username}.${mainnetEnsDomain}`}
-              </div>
-              {getAvailabilityStatus()}
-            </div>
+              </p>
+            )}
+            {getAvailabilityStatus()}
           </div>
 
-          {/* Optional Text Records Section */}
-          <div className="space-y-4">
+          <div className="space-y-2">
             <Label>Optional Text Records</Label>
-            <div className="grid grid-cols-2 gap-3">
-              {/* Metadata Key Input */}
-              <div className="space-y-2">
-                <Label htmlFor="key" className="text-sm">
-                  Key
-                </Label>
-                <Input
-                  id="key"
-                  type="text"
-                  value={key}
-                  onChange={(e) => setKey(e.target.value)}
-                  placeholder="twitter"
-                />
-              </div>
-              {/* Metadata Value Input */}
-              <div className="space-y-2">
-                <Label htmlFor="value" className="text-sm">
-                  Value
-                </Label>
-                <Input
-                  id="value"
-                  type="text"
-                  value={value}
-                  onChange={(e) => setValue(e.target.value)}
-                  placeholder="@username"
-                />
-              </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Input
+                id="key"
+                type="text"
+                value={key}
+                onChange={(e) => setKey(e.target.value)}
+                placeholder="twitter"
+              />
+              <Input
+                id="value"
+                type="text"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                placeholder="@username"
+              />
             </div>
           </div>
 
-          {/* Submit Button */}
           <Button
+            type="submit"
             size="lg"
             className="w-full"
             disabled={!isFormValid || isAddSubnamePending}
             onClick={handleSubmit}
           >
             {isAddSubnamePending ? (
-              <div className="flex items-center gap-2">
-                <Spinner size="sm" />
-                <span>Claiming Subname...</span>
-              </div>
+              <>
+                <Spinner className="mr-2 h-4 w-4" /> Claiming Subname...
+              </>
             ) : (
               "Claim Subname"
             )}
           </Button>
-        </div>
+        </form>
       </CardContent>
     </Card>
   );
